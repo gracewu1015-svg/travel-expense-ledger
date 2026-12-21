@@ -1,0 +1,123 @@
+function doPost(e) {
+  try {
+    var payload = JSON.parse(e.postData.contents);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheetName = payload.sheetName || '旅遊記帳明細';
+    var sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+    }
+
+    var records = Array.isArray(payload.records) ? payload.records : [];
+    var rate = Number(payload.rate) || 0.21;
+
+    sheet.clearContents();
+
+    var headers = ['紀錄ID', '日期', '分類', '品項備註', '輸入幣別', '原始金額', '套用匯率', '日幣換算(JPY)', '台幣換算(TWD)', '最後同步時間'];
+    var nowStr = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss');
+    var rows = [headers];
+
+    var totalJpy = 0;
+    var totalTwd = 0;
+
+    records.forEach(function (r) {
+      var amt = Number(r.amount) || 0;
+      var curr = r.currency === 'TWD' ? 'TWD' : 'JPY';
+      var jpy = curr === 'JPY' ? amt : (rate > 0 ? amt / rate : 0);
+      var twd = curr === 'JPY' ? amt * rate : amt;
+      totalJpy += jpy;
+      totalTwd += twd;
+
+      rows.push([
+        r.id || '',
+        r.date || '',
+        r.category || '',
+        r.note || '',
+        curr,
+        amt,
+        rate,
+        Math.round(jpy),
+        Math.round(twd),
+        nowStr
+      ]);
+    });
+
+    if (records.length > 0) {
+      rows.push([
+        '總計',
+        '',
+        '',
+        '共 ' + records.length + ' 筆',
+        '',
+        '',
+        rate,
+        Math.round(totalJpy),
+        Math.round(totalTwd),
+        nowStr
+      ]);
+    }
+
+    sheet.getRange(1, 1, rows.length, headers.length).setValues(rows);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#2563eb').setFontColor('#ffffff');
+    if (records.length > 0) {
+      sheet.getRange(rows.length, 1, 1, headers.length).setFontWeight('bold').setBackground('#eff6ff');
+    }
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, count: records.length, syncedAt: nowStr }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheetName = (e && e.parameter && e.parameter.sheetName) || '旅遊記帳明細';
+    var sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, records: [], rate: 0.21 }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    var values = sheet.getDataRange().getValues();
+    var records = [];
+    var latestRate = 0.21;
+
+    for (var i = 1; i < values.length; i++) {
+      var row = values[i];
+      var id = String(row[0] || '').trim();
+      if (!id || id === '總計') continue;
+      var date = row[1] instanceof Date
+        ? Utilities.formatDate(row[1], 'Asia/Taipei', 'yyyy-MM-dd')
+        : String(row[1] || '');
+      var category = String(row[2] || '其他');
+      var note = String(row[3] || '');
+      var currency = String(row[4] || 'JPY') === 'TWD' ? 'TWD' : 'JPY';
+      var amount = Number(row[5]) || 0;
+      var rowRate = Number(row[6]);
+      if (!isNaN(rowRate) && rowRate > 0) latestRate = rowRate;
+
+      records.push({
+        id: id,
+        date: date,
+        category: category,
+        currency: currency,
+        amount: amount,
+        note: note
+      });
+    }
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, records: records, rate: latestRate }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
