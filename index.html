@@ -687,15 +687,17 @@
           return a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0);
         });
 
+        const payload = JSON.stringify({
+          sheetName: cloudConfig.sheetName || '旅遊記帳明細',
+          rate: rate,
+          records: sortedForSheet
+        });
+
         try {
           const response = await fetch(cloudConfig.gasUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({
-              sheetName: cloudConfig.sheetName || '旅遊記帳明細',
-              rate: rate,
-              records: sortedForSheet
-            })
+            body: payload
           });
 
           let ok = response.ok;
@@ -714,11 +716,25 @@
           isSyncing = false;
           refreshSyncStatusBanner();
         } catch (err) {
-          isSyncing = false;
-          cloudConfig.pendingSync = true;
-          saveCloudConfig();
-          setSyncUI('err', '同步失敗，資料仍安全保存在手機（點「立即同步」重試）');
-          if (manual) alert('同步至 Google 試算表失敗，請確認網址與權限。\n錯誤訊息：' + err.message);
+          try {
+            await fetch(cloudConfig.gasUrl, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: payload
+            });
+            cloudConfig.pendingSync = false;
+            cloudConfig.lastSyncAt = todayStr() + ' ' + nowTimeStr() + '（備援）';
+            saveCloudConfig();
+            isSyncing = false;
+            refreshSyncStatusBanner();
+          } catch (fallbackErr) {
+            isSyncing = false;
+            cloudConfig.pendingSync = true;
+            saveCloudConfig();
+            setSyncUI('err', '同步失敗，資料仍安全保存在手機（點「立即同步」重試）');
+            if (manual) alert('同步至 Google 試算表失敗，請確認網址與權限。\n錯誤訊息：' + err.message);
+          }
         }
       }
 
