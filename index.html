@@ -1,123 +1,1176 @@
-function doPost(e) {
-  try {
-    var payload = JSON.parse(e.postData.contents);
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheetName = payload.sheetName || '旅遊記帳明細';
-    var sheet = ss.getSheetByName(sheetName);
-    if (!sheet) {
-      sheet = ss.insertSheet(sheetName);
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>日本旅遊記帳本</title>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --danger: #ef4444;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --radius: 14px;
     }
-
-    var records = Array.isArray(payload.records) ? payload.records : [];
-    var rate = Number(payload.rate) || 0.21;
-
-    sheet.clearContents();
-
-    var headers = ['紀錄ID', '日期', '分類', '品項備註', '輸入幣別', '原始金額', '套用匯率', '日幣換算(JPY)', '台幣換算(TWD)', '最後同步時間'];
-    var nowStr = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss');
-    var rows = [headers];
-
-    var totalJpy = 0;
-    var totalTwd = 0;
-
-    records.forEach(function (r) {
-      var amt = Number(r.amount) || 0;
-      var curr = r.currency === 'TWD' ? 'TWD' : 'JPY';
-      var jpy = curr === 'JPY' ? amt : (rate > 0 ? amt / rate : 0);
-      var twd = curr === 'JPY' ? amt * rate : amt;
-      totalJpy += jpy;
-      totalTwd += twd;
-
-      rows.push([
-        r.id || '',
-        r.date || '',
-        r.category || '',
-        r.note || '',
-        curr,
-        amt,
-        rate,
-        Math.round(jpy),
-        Math.round(twd),
-        nowStr
-      ]);
-    });
-
-    if (records.length > 0) {
-      rows.push([
-        '總計',
-        '',
-        '',
-        '共 ' + records.length + ' 筆',
-        '',
-        '',
-        rate,
-        Math.round(totalJpy),
-        Math.round(totalTwd),
-        nowStr
-      ]);
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 40px;
     }
-
-    sheet.getRange(1, 1, rows.length, headers.length).setValues(rows);
-    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#2563eb').setFontColor('#ffffff');
-    if (records.length > 0) {
-      sheet.getRange(rows.length, 1, 1, headers.length).setFontWeight('bold').setBackground('#eff6ff');
+    header {
+      background: linear-gradient(135deg, #1e3a8a, #2563eb);
+      color: #fff;
+      padding: 18px 16px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
     }
-
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: true, count: records.length, syncedAt: nowStr }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-}
-
-function doGet(e) {
-  try {
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheetName = (e && e.parameter && e.parameter.sheetName) || '旅遊記帳明細';
-    var sheet = ss.getSheetByName(sheetName);
-    if (!sheet) {
-      return ContentService
-        .createTextOutput(JSON.stringify({ ok: true, records: [], rate: 0.21 }))
-        .setMimeType(ContentService.MimeType.JSON);
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
     }
+    .header-top h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .rate-box {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.16);
+      padding: 5px 9px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+    }
+    .rate-box input {
+      width: 58px;
+      border: none;
+      border-radius: 6px;
+      padding: 3px 5px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-align: right;
+      color: var(--text);
+    }
+    .cloud-pill {
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+      display: inline-block;
+    }
+    .sync-dot.ok { background: #34d399; }
+    .sync-dot.syncing { background: #fbbf24; }
+    .sync-dot.err { background: #f87171; }
+    .sync-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.75rem;
+      background: rgba(15, 23, 42, 0.22);
+      padding: 6px 10px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      gap: 8px;
+    }
+    .sync-bar button {
+      border: none;
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .summary-item {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .summary-item span {
+      display: block;
+      font-size: 0.75rem;
+      opacity: 0.85;
+    }
+    .summary-item strong {
+      display: block;
+      font-size: 1.15rem;
+      margin-top: 2px;
+    }
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin: 0 0 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .form-group { margin-bottom: 10px; }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    input[type="text"], input[type="url"], input[type="number"], input[type="date"], select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.95rem;
+      background: #fff;
+      color: var(--text);
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    .cat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .cat-btn {
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--text);
+      padding: 8px 4px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s;
+    }
+    .cat-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .currency-toggle {
+      display: flex;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .currency-toggle button {
+      flex: 1;
+      border: none;
+      background: #f8fafc;
+      padding: 10px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .currency-toggle button.active {
+      background: var(--primary);
+      color: #fff;
+    }
+    .converted-hint {
+      font-size: 0.8rem;
+      color: var(--primary);
+      margin-top: 4px;
+      font-weight: 600;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .btn {
+      flex: 1;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 12px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:active { background: var(--primary-dark); }
+    .btn-secondary { background: #e2e8f0; color: var(--text); }
+    .btn-export {
+      background: var(--success);
+      color: #fff;
+      padding: 7px 11px;
+      font-size: 0.8rem;
+      border-radius: 8px;
+      border: none;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .day-group { margin-bottom: 16px; }
+    .day-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 4px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+    .entry-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .entry-left { flex: 1; min-width: 0; }
+    .badge {
+      display: inline-block;
+      background: #eff6ff;
+      color: var(--primary);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-right: 6px;
+    }
+    .entry-note {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .entry-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .entry-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .entry-twd {
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--text);
+    }
+    .entry-jpy {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .entry-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+      justify-content: flex-end;
+    }
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.75rem;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .icon-btn.del { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 28px 12px;
+      font-size: 0.9rem;
+    }
+    .helper-text {
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.5;
+      margin: 6px 0 0;
+    }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .switch-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--primary);
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-top">
+      <h1>✈️ 旅遊記帳本</h1>
+      <div class="header-actions">
+        <div class="rate-box">
+          <span>1 JPY =</span>
+          <input type="number" id="rateInput" step="0.0001" min="0.0001" value="0.21" aria-label="日幣匯率" />
+          <span>TWD</span>
+        </div>
+        <button type="button" class="cloud-pill" id="toggleCloudBtn">
+          <span class="sync-dot" id="syncDot"></span>
+          <span>雲端同步</span>
+        </button>
+      </div>
+    </div>
 
-    var values = sheet.getDataRange().getValues();
-    var records = [];
-    var latestRate = 0.21;
+    <div class="sync-bar">
+      <span id="syncStatusText">雲端未設定（僅保存於手機離線空間）</span>
+      <button type="button" id="quickSyncBtn">立即同步</button>
+    </div>
 
-    for (var i = 1; i < values.length; i++) {
-      var row = values[i];
-      var id = String(row[0] || '').trim();
-      if (!id || id === '總計') continue;
-      var date = row[1] instanceof Date
-        ? Utilities.formatDate(row[1], 'Asia/Taipei', 'yyyy-MM-dd')
-        : String(row[1] || '');
-      var category = String(row[2] || '其他');
-      var note = String(row[3] || '');
-      var currency = String(row[4] || 'JPY') === 'TWD' ? 'TWD' : 'JPY';
-      var amount = Number(row[5]) || 0;
-      var rowRate = Number(row[6]);
-      if (!isNaN(rowRate) && rowRate > 0) latestRate = rowRate;
+    <div class="summary-grid">
+      <div class="summary-item">
+        <span>總支出（台幣換算）</span>
+        <strong id="totalTwd">NT$ 0</strong>
+      </div>
+      <div class="summary-item">
+        <span>總支出（日幣換算）</span>
+        <strong id="totalJpy">¥ 0</strong>
+      </div>
+    </div>
+  </header>
 
-      records.push({
-        id: id,
-        date: date,
-        category: category,
-        currency: currency,
-        amount: amount,
-        note: note
+  <div class="container">
+    <div class="card hidden" id="cloudSettingsCard">
+      <h2 class="card-title">
+        <span>☁️ Google 試算表自動同步設定</span>
+        <button type="button" class="icon-btn" id="closeCloudBtn">關閉</button>
+      </h2>
+      <div class="form-group">
+        <label for="gasUrlInput">Google Apps Script 網頁應用程式網址（Web App URL）</label>
+        <input type="url" id="gasUrlInput" placeholder="https://script.google.com/macros/s/.../exec" />
+      </div>
+      <div class="form-group">
+        <label for="sheetNameInput">試算表工作表分頁名稱</label>
+        <input type="text" id="sheetNameInput" value="旅遊記帳明細" placeholder="旅遊記帳明細" />
+      </div>
+      <div class="switch-row">
+        <label for="autoSyncCheckbox" style="margin:0;color:var(--text);font-size:0.88rem;">新增 / 修改 / 刪除時自動同步至試算表</label>
+        <input type="checkbox" id="autoSyncCheckbox" checked />
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" id="saveCloudConfigBtn">儲存設定並上傳同步</button>
+        <button type="button" class="btn btn-secondary" id="pullFromCloudBtn">從試算表還原</button>
+      </div>
+      <p class="helper-text">
+        離線時會先自動保存在手機本機，待網路恢復或按下「立即同步」即可將最新帳目寫入您的 Google 試算表。
+      </p>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">
+        <span id="formHeading">新增消費紀錄</span>
+      </h2>
+
+      <div class="form-group">
+        <label>分類</label>
+        <div class="cat-grid" id="categoryGrid"></div>
+      </div>
+
+      <div class="form-group hidden" id="customCatGroup">
+        <label for="customCatInput">自訂分類名稱</label>
+        <input type="text" id="customCatInput" placeholder="例如：藥妝、寄物櫃、伴手禮..." />
+      </div>
+
+      <div class="form-row">
+        <div>
+          <label for="dateInput">日期</label>
+          <input type="date" id="dateInput" />
+        </div>
+        <div>
+          <label>幣別</label>
+          <div class="currency-toggle">
+            <button type="button" id="currJpyBtn" class="active" data-curr="JPY">日幣 JPY</button>
+            <button type="button" id="currTwdBtn" data-curr="TWD">台幣 TWD</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div>
+          <label for="amountInput">金額</label>
+          <input type="number" id="amountInput" inputmode="decimal" step="any" min="0" placeholder="0" />
+          <div class="converted-hint" id="convertedHint">≈ NT$ 0</div>
+        </div>
+        <div>
+          <label for="noteInput">品項 / 備註</label>
+          <input type="text" id="noteInput" placeholder="例如：一蘭拉麵、西瓜卡加值" />
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" id="saveBtn">新增紀錄</button>
+        <button type="button" class="btn btn-secondary hidden" id="cancelEditBtn">取消編輯</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">
+        <span>按日明細清單</span>
+        <button type="button" class="btn-export" id="exportBtn">📥 匯出 Excel</button>
+      </h2>
+      <div id="recordsContainer"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'travel_expense_ledger_v1';
+      const RATE_KEY = 'travel_expense_rate_v1';
+      const CLOUD_CONFIG_KEY = 'travel_expense_gas_config_v1';
+      const CATEGORIES = ['餐費', '交通', '住宿', '入料金', '土產與紀念品', '想買的', '其他'];
+
+      let records = [];
+      let rate = 0.21;
+      let selectedCategory = CATEGORIES[0];
+      let selectedCurrency = 'JPY';
+      let editingId = null;
+
+      let cloudConfig = {
+        gasUrl: '',
+        sheetName: '旅遊記帳明細',
+        autoSync: true,
+        pendingSync: false,
+        lastSyncAt: ''
+      };
+      let syncTimer = null;
+      let isSyncing = false;
+
+      const rateInput = document.getElementById('rateInput');
+      const totalTwdEl = document.getElementById('totalTwd');
+      const totalJpyEl = document.getElementById('totalJpy');
+      const categoryGrid = document.getElementById('categoryGrid');
+      const customCatGroup = document.getElementById('customCatGroup');
+      const customCatInput = document.getElementById('customCatInput');
+      const dateInput = document.getElementById('dateInput');
+      const currJpyBtn = document.getElementById('currJpyBtn');
+      const currTwdBtn = document.getElementById('currTwdBtn');
+      const amountInput = document.getElementById('amountInput');
+      const noteInput = document.getElementById('noteInput');
+      const convertedHint = document.getElementById('convertedHint');
+      const saveBtn = document.getElementById('saveBtn');
+      const cancelEditBtn = document.getElementById('cancelEditBtn');
+      const formHeading = document.getElementById('formHeading');
+      const recordsContainer = document.getElementById('recordsContainer');
+      const exportBtn = document.getElementById('exportBtn');
+
+      const toggleCloudBtn = document.getElementById('toggleCloudBtn');
+      const closeCloudBtn = document.getElementById('closeCloudBtn');
+      const cloudSettingsCard = document.getElementById('cloudSettingsCard');
+      const gasUrlInput = document.getElementById('gasUrlInput');
+      const sheetNameInput = document.getElementById('sheetNameInput');
+      const autoSyncCheckbox = document.getElementById('autoSyncCheckbox');
+      const saveCloudConfigBtn = document.getElementById('saveCloudConfigBtn');
+      const pullFromCloudBtn = document.getElementById('pullFromCloudBtn');
+      const quickSyncBtn = document.getElementById('quickSyncBtn');
+      const syncDot = document.getElementById('syncDot');
+      const syncStatusText = document.getElementById('syncStatusText');
+
+      function todayStr() {
+        const d = new Date();
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        return yyyy + '-' + mm + '-' + dd;
+      }
+
+      function nowTimeStr() {
+        const d = new Date();
+        const hh = String(d.getHours()).padStart(2, '0');
+        const min = String(d.getMinutes()).padStart(2, '0');
+        const ss = String(d.getSeconds()).padStart(2, '0');
+        return hh + ':' + min + ':' + ss;
+      }
+
+      function saveCloudConfig() {
+        try {
+          localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify(cloudConfig));
+        } catch (e) {}
+      }
+
+      function setSyncUI(state, text) {
+        syncDot.className = 'sync-dot' + (state ? ' ' + state : '');
+        syncStatusText.textContent = text;
+      }
+
+      function refreshSyncStatusBanner() {
+        if (!cloudConfig.gasUrl) {
+          setSyncUI('', '雲端未設定（點右上角「雲端同步」貼上 Apps Script 網址）');
+          return;
+        }
+        if (isSyncing) {
+          setSyncUI('syncing', '正在同步至 Google 試算表...');
+          return;
+        }
+        if (!navigator.onLine) {
+          setSyncUI('err', '目前離線中，變更已暫存本機，連線後自動同步');
+          return;
+        }
+        if (cloudConfig.pendingSync) {
+          setSyncUI('err', '尚有未同步變更（等待重試或點「立即同步」）');
+          return;
+        }
+        if (cloudConfig.lastSyncAt) {
+          setSyncUI('ok', '已同步至 Google 試算表（' + cloudConfig.lastSyncAt + '）');
+        } else {
+          setSyncUI('ok', '已連結 Google 試算表，準備就緒');
+        }
+      }
+
+      function loadState() {
+        try {
+          const savedRate = parseFloat(localStorage.getItem(RATE_KEY));
+          if (!isNaN(savedRate) && savedRate > 0) {
+            rate = savedRate;
+          }
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) records = parsed;
+          }
+          const rawCloud = localStorage.getItem(CLOUD_CONFIG_KEY);
+          if (rawCloud) {
+            const parsedCloud = JSON.parse(rawCloud);
+            if (parsedCloud && typeof parsedCloud === 'object') {
+              cloudConfig = Object.assign({}, cloudConfig, parsedCloud);
+            }
+          }
+        } catch (e) {
+          console.error('讀取離線資料失敗', e);
+        }
+        rateInput.value = rate;
+        dateInput.value = todayStr();
+        gasUrlInput.value = cloudConfig.gasUrl || '';
+        sheetNameInput.value = cloudConfig.sheetName || '旅遊記帳明細';
+        autoSyncCheckbox.checked = cloudConfig.autoSync !== false;
+        refreshSyncStatusBanner();
+      }
+
+      function saveRecords(triggerSync) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+        } catch (e) {
+          alert('手機儲存空間不足或瀏覽器封鎖了離線儲存。');
+        }
+        if (triggerSync && cloudConfig.gasUrl) {
+          cloudConfig.pendingSync = true;
+          saveCloudConfig();
+          refreshSyncStatusBanner();
+          if (cloudConfig.autoSync) {
+            scheduleAutoSync();
+          }
+        }
+      }
+
+      function saveRate(triggerSync) {
+        try {
+          localStorage.setItem(RATE_KEY, String(rate));
+        } catch (e) {}
+        if (triggerSync && cloudConfig.gasUrl && cloudConfig.autoSync) {
+          cloudConfig.pendingSync = true;
+          saveCloudConfig();
+          scheduleAutoSync();
+        }
+      }
+
+      function scheduleAutoSync() {
+        if (!cloudConfig.gasUrl || !cloudConfig.autoSync) return;
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(function () {
+          syncToGoogleSheet(false);
+        }, 800);
+      }
+
+      async function syncToGoogleSheet(manual) {
+        if (!cloudConfig.gasUrl) {
+          if (manual) {
+            cloudSettingsCard.classList.remove('hidden');
+            gasUrlInput.focus();
+          }
+          return;
+        }
+        if (!navigator.onLine) {
+          cloudConfig.pendingSync = true;
+          saveCloudConfig();
+          refreshSyncStatusBanner();
+          if (manual) alert('目前處於離線狀態，資料已保存在手機，恢復網路後將自動同步。');
+          return;
+        }
+        if (isSyncing) return;
+
+        isSyncing = true;
+        refreshSyncStatusBanner();
+
+        const sortedForSheet = records.slice().sort(function (a, b) {
+          return a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0);
+        });
+
+        const payload = {
+          sheetName: cloudConfig.sheetName || '旅遊記帳明細',
+          rate: rate,
+          records: sortedForSheet
+        };
+
+        try {
+          const response = await fetch(cloudConfig.gasUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+          });
+
+          let ok = response.ok;
+          try {
+            const data = await response.json();
+            if (data && data.ok === false) {
+              throw new Error(data.error || 'Apps Script 回傳錯誤');
+            }
+            if (data && data.ok === true) ok = true;
+          } catch (parseErr) {
+            if (!response.ok) throw parseErr;
+          }
+
+          if (!ok) {
+            throw new Error('HTTP ' + response.status);
+          }
+
+          cloudConfig.pendingSync = false;
+          cloudConfig.lastSyncAt = todayStr() + ' ' + nowTimeStr();
+          saveCloudConfig();
+          isSyncing = false;
+          refreshSyncStatusBanner();
+        } catch (err) {
+          console.error('Google 試算表同步失敗:', err);
+          isSyncing = false;
+          cloudConfig.pendingSync = true;
+          saveCloudConfig();
+          setSyncUI('err', '同步失敗，資料仍安全保存在手機（點「立即同步」重試）');
+          if (manual) {
+            alert('同步至 Google 試算表失敗，請確認 Apps Script 網址是否正確且部署權限已設為「所有人 (Anyone)」。\n錯誤訊息：' + err.message);
+          }
+        }
+      }
+
+      async function pullFromGoogleSheet() {
+        if (!cloudConfig.gasUrl) {
+          alert('請先輸入 Google Apps Script 網頁應用程式網址');
+          return;
+        }
+        if (!navigator.onLine) {
+          alert('目前為離線狀態，無法從 Google 試算表讀取資料。');
+          return;
+        }
+        if (!confirm('確定要從 Google 試算表讀取資料並覆蓋目前手機上的紀錄嗎？')) return;
+
+        isSyncing = true;
+        refreshSyncStatusBanner();
+        try {
+          const sep = cloudConfig.gasUrl.indexOf('?') === -1 ? '?' : '&';
+          const url = cloudConfig.gasUrl + sep + 'sheetName=' + encodeURIComponent(cloudConfig.sheetName || '旅遊記帳明細');
+          const res = await fetch(url);
+          const data = await res.json();
+          if (!data || !data.ok) {
+            throw new Error((data && data.error) || '讀取資料格式異常');
+          }
+          if (Array.isArray(data.records)) {
+            records = data.records.map(function (r, idx) {
+              const cat = r.category || '其他';
+              const isPreset = CATEGORIES.includes(cat) && cat !== '其他';
+              return {
+                id: r.id || (Date.now().toString(36) + '_' + idx),
+                date: r.date || todayStr(),
+                baseCategory: isPreset ? cat : '其他',
+                customCategory: isPreset ? '' : cat,
+                category: cat,
+                currency: r.currency === 'TWD' ? 'TWD' : 'JPY',
+                amount: Number(r.amount) || 0,
+                note: r.note || '',
+                createdAt: Date.now() - (data.records.length - idx)
+              };
+            });
+            saveRecords(false);
+          }
+          if (data.rate && Number(data.rate) > 0) {
+            rate = Number(data.rate);
+            rateInput.value = rate;
+            saveRate(false);
+          }
+          cloudConfig.pendingSync = false;
+          cloudConfig.lastSyncAt = todayStr() + ' ' + nowTimeStr();
+          saveCloudConfig();
+          isSyncing = false;
+          refreshSyncStatusBanner();
+          updateHint();
+          renderList();
+          alert('已成功從 Google 試算表還原 ' + records.length + ' 筆紀錄！');
+        } catch (err) {
+          isSyncing = false;
+          refreshSyncStatusBanner();
+          alert('從 Google 試算表還原失敗：' + err.message);
+        }
+      }
+
+      function calcAmounts(amount, currency, appliedRate) {
+        if (currency === 'JPY') {
+          return { jpy: amount, twd: amount * appliedRate };
+        } else {
+          return { jpy: appliedRate > 0 ? amount / appliedRate : 0, twd: amount };
+        }
+      }
+
+      function formatNum(num, decimals) {
+        return Number(num || 0).toLocaleString('zh-TW', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals
+        });
+      }
+
+      function renderCategories() {
+        categoryGrid.innerHTML = '';
+        CATEGORIES.forEach(function (cat) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'cat-btn' + (selectedCategory === cat ? ' active' : '');
+          btn.textContent = cat;
+          btn.onclick = function () {
+            selectedCategory = cat;
+            customCatGroup.classList.toggle('hidden', cat !== '其他');
+            if (cat === '其他') customCatInput.focus();
+            renderCategories();
+          };
+          categoryGrid.appendChild(btn);
+        });
+      }
+
+      function setCurrency(curr) {
+        selectedCurrency = curr;
+        currJpyBtn.classList.toggle('active', curr === 'JPY');
+        currTwdBtn.classList.toggle('active', curr === 'TWD');
+        updateHint();
+      }
+
+      function updateHint() {
+        const val = parseFloat(amountInput.value);
+        if (isNaN(val) || val <= 0) {
+          convertedHint.textContent = selectedCurrency === 'JPY' ? '≈ NT$ 0' : '≈ ¥ 0';
+          return;
+        }
+        const res = calcAmounts(val, selectedCurrency, rate);
+        convertedHint.textContent = selectedCurrency === 'JPY'
+          ? '≈ NT$ ' + formatNum(res.twd, 0)
+          : '≈ ¥ ' + formatNum(res.jpy, 0);
+      }
+
+      function resetForm() {
+        editingId = null;
+        selectedCategory = CATEGORIES[0];
+        customCatInput.value = '';
+        customCatGroup.classList.add('hidden');
+        dateInput.value = todayStr();
+        amountInput.value = '';
+        noteInput.value = '';
+        setCurrency('JPY');
+        renderCategories();
+        formHeading.textContent = '新增消費紀錄';
+        saveBtn.textContent = '新增紀錄';
+        cancelEditBtn.classList.add('hidden');
+      }
+
+      function handleSave() {
+        const amount = parseFloat(amountInput.value);
+        if (isNaN(amount) || amount <= 0) {
+          alert('請輸入大於 0 的金額');
+          amountInput.focus();
+          return;
+        }
+        const date = dateInput.value || todayStr();
+        const customName = customCatInput.value.trim();
+        if (selectedCategory === '其他' && !customName) {
+          alert('請輸入自訂分類名稱');
+          customCatInput.focus();
+          return;
+        }
+        const displayCategory = selectedCategory === '其他' ? customName : selectedCategory;
+        const note = noteInput.value.trim();
+
+        if (editingId) {
+          const idx = records.findIndex(function (r) { return r.id === editingId; });
+          if (idx !== -1) {
+            records[idx] = Object.assign({}, records[idx], {
+              date: date,
+              baseCategory: selectedCategory,
+              customCategory: selectedCategory === '其他' ? customName : '',
+              category: displayCategory,
+              currency: selectedCurrency,
+              amount: amount,
+              note: note
+            });
+          }
+        } else {
+          records.push({
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            date: date,
+            baseCategory: selectedCategory,
+            customCategory: selectedCategory === '其他' ? customName : '',
+            category: displayCategory,
+            currency: selectedCurrency,
+            amount: amount,
+            note: note,
+            createdAt: Date.now()
+          });
+        }
+
+        saveRecords(true);
+        resetForm();
+        renderList();
+      }
+
+      function startEdit(id) {
+        const item = records.find(function (r) { return r.id === id; });
+        if (!item) return;
+        editingId = item.id;
+        selectedCategory = item.baseCategory || (CATEGORIES.includes(item.category) ? item.category : '其他');
+        renderCategories();
+        if (selectedCategory === '其他') {
+          customCatGroup.classList.remove('hidden');
+          customCatInput.value = item.customCategory || item.category;
+        } else {
+          customCatGroup.classList.add('hidden');
+          customCatInput.value = '';
+        }
+        dateInput.value = item.date;
+        setCurrency(item.currency);
+        amountInput.value = item.amount;
+        noteInput.value = item.note || '';
+        updateHint();
+
+        formHeading.textContent = '編輯消費紀錄';
+        saveBtn.textContent = '儲存修改';
+        cancelEditBtn.classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function deleteRecord(id) {
+        if (!confirm('確定要刪除這筆紀錄嗎？')) return;
+        records = records.filter(function (r) { return r.id !== id; });
+        if (editingId === id) resetForm();
+        saveRecords(true);
+        renderList();
+      }
+
+      function renderList() {
+        let grandTwd = 0;
+        let grandJpy = 0;
+
+        records.forEach(function (r) {
+          const calc = calcAmounts(r.amount, r.currency, rate);
+          grandTwd += calc.twd;
+          grandJpy += calc.jpy;
+        });
+
+        totalTwdEl.textContent = 'NT$ ' + formatNum(grandTwd, 0);
+        totalJpyEl.textContent = '¥ ' + formatNum(grandJpy, 0);
+
+        if (records.length === 0) {
+          recordsContainer.innerHTML = '<div class="empty">尚無消費紀錄，上方輸入第一筆花費吧！</div>';
+          return;
+        }
+
+        const sorted = records.slice().sort(function (a, b) {
+          if (a.date !== b.date) return b.date.localeCompare(a.date);
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+
+        const groups = {};
+        sorted.forEach(function (r) {
+          if (!groups[r.date]) groups[r.date] = [];
+          groups[r.date].push(r);
+        });
+
+        recordsContainer.innerHTML = '';
+        Object.keys(groups).sort(function (a, b) { return b.localeCompare(a); }).forEach(function (date) {
+          const dayItems = groups[date];
+          let dayTwd = 0;
+          let dayJpy = 0;
+          dayItems.forEach(function (r) {
+            const c = calcAmounts(r.amount, r.currency, rate);
+            dayTwd += c.twd;
+            dayJpy += c.jpy;
+          });
+
+          const groupDiv = document.createElement('div');
+          groupDiv.className = 'day-group';
+
+          const header = document.createElement('div');
+          header.className = 'day-header';
+          header.innerHTML = '<span>' + date + '</span><span>小計 NT$ ' + formatNum(dayTwd, 0) + ' / ¥ ' + formatNum(dayJpy, 0) + '</span>';
+          groupDiv.appendChild(header);
+
+          dayItems.forEach(function (r) {
+            const c = calcAmounts(r.amount, r.currency, rate);
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'entry-item';
+
+            const leftDiv = document.createElement('div');
+            leftDiv.className = 'entry-left';
+            const badge = document.createElement('span');
+            badge.className = 'badge';
+            badge.textContent = r.category;
+            const title = document.createElement('span');
+            title.className = 'entry-note';
+            title.textContent = r.note || r.category;
+            const sub = document.createElement('div');
+            sub.className = 'entry-sub';
+            sub.textContent = '原始輸入：' + (r.currency === 'JPY' ? '¥ ' : 'NT$ ') + formatNum(r.amount, r.currency === 'JPY' ? 0 : 1);
+
+            leftDiv.appendChild(badge);
+            leftDiv.appendChild(title);
+            leftDiv.appendChild(sub);
+
+            const rightDiv = document.createElement('div');
+            rightDiv.className = 'entry-right';
+            const twdDiv = document.createElement('div');
+            twdDiv.className = 'entry-twd';
+            twdDiv.textContent = 'NT$ ' + formatNum(c.twd, 0);
+            const jpyDiv = document.createElement('div');
+            jpyDiv.className = 'entry-jpy';
+            jpyDiv.textContent = '¥ ' + formatNum(c.jpy, 0);
+
+            const actDiv = document.createElement('div');
+            actDiv.className = 'entry-actions';
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'icon-btn';
+            editBtn.textContent = '編輯';
+            editBtn.onclick = function () { startEdit(r.id); };
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'icon-btn del';
+            delBtn.textContent = '刪除';
+            delBtn.onclick = function () { deleteRecord(r.id); };
+
+            actDiv.appendChild(editBtn);
+            actDiv.appendChild(delBtn);
+
+            rightDiv.appendChild(twdDiv);
+            rightDiv.appendChild(jpyDiv);
+            rightDiv.appendChild(actDiv);
+
+            itemDiv.appendChild(leftDiv);
+            itemDiv.appendChild(rightDiv);
+            groupDiv.appendChild(itemDiv);
+          });
+
+          recordsContainer.appendChild(groupDiv);
+        });
+      }
+
+      function escapeXml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function exportExcel() {
+        if (records.length === 0) {
+          alert('目前沒有資料可匯出');
+          return;
+        }
+        const sorted = records.slice().sort(function (a, b) {
+          return a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0);
+        });
+
+        let rowsXml = '';
+        const headers = ['日期', '分類', '品項備註', '輸入幣別', '原始金額', '套用匯率', '日幣換算(JPY)', '台幣換算(TWD)'];
+        rowsXml += '<Row>' + headers.map(function (h) {
+          return '<Cell ss:StyleID="sHeader"><Data ss:Type="String">' + escapeXml(h) + '</Data></Cell>';
+        }).join('') + '</Row>';
+
+        let sumJpy = 0;
+        let sumTwd = 0;
+
+        sorted.forEach(function (r) {
+          const c = calcAmounts(r.amount, r.currency, rate);
+          sumJpy += c.jpy;
+          sumTwd += c.twd;
+          rowsXml += '<Row>' +
+            '<Cell><Data ss:Type="String">' + escapeXml(r.date) + '</Data></Cell>' +
+            '<Cell><Data ss:Type="String">' + escapeXml(r.category) + '</Data></Cell>' +
+            '<Cell><Data ss:Type="String">' + escapeXml(r.note || '') + '</Data></Cell>' +
+            '<Cell><Data ss:Type="String">' + escapeXml(r.currency) + '</Data></Cell>' +
+            '<Cell><Data ss:Type="Number">' + Number(r.amount) + '</Data></Cell>' +
+            '<Cell><Data ss:Type="Number">' + Number(rate) + '</Data></Cell>' +
+            '<Cell><Data ss:Type="Number">' + Math.round(c.jpy) + '</Data></Cell>' +
+            '<Cell><Data ss:Type="Number">' + Math.round(c.twd) + '</Data></Cell>' +
+          '</Row>';
+        });
+
+        rowsXml += '<Row>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="String">總計</Data></Cell>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="String"></Data></Cell>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="String"></Data></Cell>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="String"></Data></Cell>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="String"></Data></Cell>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="Number">' + Number(rate) + '</Data></Cell>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="Number">' + Math.round(sumJpy) + '</Data></Cell>' +
+          '<Cell ss:StyleID="sTotal"><Data ss:Type="Number">' + Math.round(sumTwd) + '</Data></Cell>' +
+        '</Row>';
+
+        const xml = '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<?mso-application progid="Excel.Sheet"?>' +
+          '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ' +
+          'xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+          'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
+          'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+          '<Styles>' +
+            '<Style ss:ID="sHeader"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#2563EB" ss:Pattern="Solid"/></Style>' +
+            '<Style ss:ID="sTotal"><Font ss:Bold="1"/><Interior ss:Color="#EFF6FF" ss:Pattern="Solid"/></Style>' +
+          '</Styles>' +
+          '<Worksheet ss:Name="旅遊記帳明細"><Table>' + rowsXml + '</Table></Worksheet>' +
+          '</Workbook>';
+
+        const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '旅遊記帳本_' + todayStr() + '.xls';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
+
+      rateInput.addEventListener('input', function () {
+        const val = parseFloat(rateInput.value);
+        if (!isNaN(val) && val > 0) {
+          rate = val;
+          saveRate(true);
+          updateHint();
+          renderList();
+        }
       });
-    }
 
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: true, records: records, rate: latestRate }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-}
+      toggleCloudBtn.addEventListener('click', function () {
+        cloudSettingsCard.classList.toggle('hidden');
+      });
+
+      closeCloudBtn.addEventListener('click', function () {
+        cloudSettingsCard.classList.add('hidden');
+      });
+
+      saveCloudConfigBtn.addEventListener('click', function () {
+        const url = gasUrlInput.value.trim();
+        const sName = sheetNameInput.value.trim() || '旅遊記帳明細';
+        cloudConfig.gasUrl = url;
+        cloudConfig.sheetName = sName;
+        cloudConfig.autoSync = autoSyncCheckbox.checked;
+        saveCloudConfig();
+        refreshSyncStatusBanner();
+        if (url) {
+          syncToGoogleSheet(true);
+          cloudSettingsCard.classList.add('hidden');
+        }
+      });
+
+      pullFromCloudBtn.addEventListener('click', pullFromGoogleSheet);
+      quickSyncBtn.addEventListener('click', function () { syncToGoogleSheet(true); });
+
+      window.addEventListener('online', function () {
+        refreshSyncStatusBanner();
+        if (cloudConfig.gasUrl && cloudConfig.pendingSync && cloudConfig.autoSync) {
+          syncToGoogleSheet(false);
+        }
+      });
+
+      window.addEventListener('offline', refreshSyncStatusBanner);
+
+      currJpyBtn.addEventListener('click', function () { setCurrency('JPY'); });
+      currTwdBtn.addEventListener('click', function () { setCurrency('TWD'); });
+      amountInput.addEventListener('input', updateHint);
+      saveBtn.addEventListener('click', handleSave);
+      cancelEditBtn.addEventListener('click', resetForm);
+      exportBtn.addEventListener('click', exportExcel);
+
+      loadState();
+      renderCategories();
+      updateHint();
+      renderList();
+
+      if (cloudConfig.gasUrl && cloudConfig.pendingSync && cloudConfig.autoSync && navigator.onLine) {
+        syncToGoogleSheet(false);
+      }
+    })();
+  </script>
+</body>
+</html>
